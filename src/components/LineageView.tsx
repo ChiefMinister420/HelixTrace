@@ -4,14 +4,13 @@ import { ChevronRight, GitBranch, Plus, Trash2, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { apiRequest } from '../lib/api';
 import { TactileButton, TactileCard } from './Tactile3D';
-import { AnimatedNumber, LabLoader } from './TelemetryCharts';
-import type { DashboardData, ReferenceCatalog, SampleNode, SampleTrace, User } from '../types';
+import { LabLoader } from './TelemetryCharts';
+import type { ReferenceCatalog, SampleNode, SampleTrace, User } from '../types';
 
 interface LineageViewProps {
   token: string;
   user: User;
   reference: ReferenceCatalog | null;
-  dashboard: DashboardData | null;
   onDataChanged: () => void;
 }
 
@@ -27,7 +26,7 @@ function statusGlyph(status: SampleNode['status']) {
   return { glyph: '×', cls: 'text-slate-500 dark:text-slate-400', label: 'Discarded' };
 }
 
-export function LineageView({ token, user, reference, dashboard, onDataChanged }: LineageViewProps) {
+export function LineageView({ token, user, reference, onDataChanged }: LineageViewProps) {
   const [nodes, setNodes] = useState<SampleNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -255,46 +254,6 @@ export function LineageView({ token, user, reference, dashboard, onDataChanged }
 
   return (
     <div className="space-y-6">
-      {/* 4-column summary KPI bar */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <TactileCard
-          intensity="compact"
-          className="p-4 border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg"
-        >
-          <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">Tracked Cell Samples</div>
-          <div className="mt-1 text-3xl font-mono font-semibold text-slate-900 dark:text-slate-100 text-3d-relief">
-            <AnimatedNumber value={dashboard?.totals.samples ?? nodes.length} />
-          </div>
-        </TactileCard>
-        <TactileCard
-          intensity="compact"
-          className="p-4 border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg"
-        >
-          <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">Off-Target Events</div>
-          <div className="mt-1 text-3xl font-mono font-semibold text-cyan-700 dark:text-cyan-400 text-3d-relief">
-            <AnimatedNumber value={dashboard?.totals.mutations ?? 0} />
-          </div>
-        </TactileCard>
-        <TactileCard
-          intensity="compact"
-          className="p-4 border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg"
-        >
-          <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">High-Risk Events</div>
-          <div className="mt-1 text-3xl font-mono font-semibold text-rose-600 dark:text-rose-400 text-3d-relief">
-            <AnimatedNumber value={dashboard?.totals.high_risk ?? 0} />
-          </div>
-        </TactileCard>
-        <TactileCard
-          intensity="compact"
-          className="p-4 border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg"
-        >
-          <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">Trigger Alerts Logged</div>
-          <div className="mt-1 text-3xl font-mono font-semibold text-amber-600 dark:text-amber-400 text-3d-relief">
-            <AnimatedNumber value={dashboard?.totals.alerts ?? 0} />
-          </div>
-        </TactileCard>
-      </div>
-
       {/* Controls bar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">

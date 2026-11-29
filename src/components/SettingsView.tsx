@@ -567,7 +567,7 @@ export function SettingsView({ user, isDark, onToggleTheme }: SettingsViewProps)
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
               <tr>
                 <td className="py-2 pr-3 font-medium">Constraints &amp; Indexes</td>
-                <td className="py-2">PK, FK, UNIQUE, CHECK, DEFAULT, ENUM + 4 composite/lookup indexes</td>
+                <td className="py-2">PK, FK, UNIQUE, CHECK, DEFAULT, ENUM + 4 lookup indexes</td>
               </tr>
               <tr>
                 <td className="py-2 pr-3 font-medium">Triggers</td>
@@ -578,24 +578,20 @@ export function SettingsView({ user, isDark, onToggleTheme }: SettingsViewProps)
                 <td className="py-2 font-mono">fn_risk_level(freq, region, gene_type)</td>
               </tr>
               <tr>
-                <td className="py-2 pr-3 font-medium">Views</td>
+                <td className="py-2 pr-3 font-medium">SQL Views</td>
                 <td className="py-2 font-mono">v_offtarget_report, v_high_risk_events, v_experiment_summary</td>
               </tr>
               <tr>
-                <td className="py-2 pr-3 font-medium">Stored Procedure</td>
-                <td className="py-2 font-mono">sp_experiment_report(p_exp)</td>
-              </tr>
-              <tr>
                 <td className="py-2 pr-3 font-medium">Recursive CTEs</td>
-                <td className="py-2">Walks ancestor chains and downstream sub-clones in Lineage Tree</td>
+                <td className="py-2">Traces parent ancestors and child sub-clones in Lineage Tree</td>
               </tr>
               <tr>
-                <td className="py-2 pr-3 font-medium">Window Ranking</td>
-                <td className="py-2 font-mono">RANK() OVER (PARTITION BY guide_name ORDER BY allele_freq DESC)</td>
+                <td className="py-2 pr-3 font-medium">M:N Bridge Tables</td>
+                <td className="py-2 font-mono">experiment_guide &amp; mutation_event</td>
               </tr>
               <tr>
                 <td className="py-2 pr-3 font-medium">Transactions</td>
-                <td className="py-2">ACID transactions across sample updates and experiment creation</td>
+                <td className="py-2">ACID transactions on new experiments and sample updates</td>
               </tr>
             </tbody>
           </table>
