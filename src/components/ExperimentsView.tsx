@@ -4,12 +4,13 @@ import { Plus, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { apiRequest } from '../lib/api';
 import { TactileButton, TactileCard } from './Tactile3D';
-import { LabLoader } from './TelemetryCharts';
-import type { ExperimentSummary, GuideRnaRecord, ReferenceCatalog } from '../types';
+import { AnimatedMismatchChart, LabLoader } from './TelemetryCharts';
+import type { DashboardData, ExperimentSummary, GuideRnaRecord, ReferenceCatalog } from '../types';
 
 interface ExperimentsViewProps {
   token: string;
   reference: ReferenceCatalog | null;
+  dashboard: DashboardData | null;
   onDataChanged: () => void;
 }
 
@@ -20,13 +21,14 @@ interface GuideLink {
   gene_symbol: string;
 }
 
-export function ExperimentsView({ token, reference, onDataChanged }: ExperimentsViewProps) {
+export function ExperimentsView({ token, reference, dashboard, onDataChanged }: ExperimentsViewProps) {
   const [experiments, setExperiments] = useState<ExperimentSummary[]>([]);
   const [guideLinks, setGuideLinks] = useState<GuideLink[]>([]);
   const [guides, setGuides] = useState<GuideRnaRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Create Experiment Modal
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState('');
   const [researcherId, setResearcherId] = useState('1');
@@ -100,8 +102,8 @@ export function ExperimentsView({ token, reference, onDataChanged }: Experiments
     <div className="space-y-6">
       {/* Header action bar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-[14px] text-slate-600 dark:text-slate-400">
-          Each experiment links a researcher, a Cas9 variant, and one or more guide RNAs via the <code className="font-mono">experiment_guide</code> M:N table.
+        <p className="text-[15px] text-slate-600 dark:text-slate-400">
+          Compare editing runs across Cas9 variants, researchers, and guide RNA mismatch profiles.
         </p>
         <TactileButton
           onClick={() => {
@@ -121,6 +123,93 @@ export function ExperimentsView({ token, reference, onDataChanged }: Experiments
         </div>
       )}
 
+      {/* Scientific Analytics Grid: Cas9 Fidelity Comparison + Animated Mismatch Decay Curve */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <TactileCard
+          intensity="panel"
+          className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg p-5 space-y-4"
+        >
+          <div>
+            <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
+              Cas9 Variant Fidelity Benchmark
+            </h2>
+            <p className="text-[13px] text-slate-500 dark:text-slate-400">
+              Off-target mutation count and mean allele frequency by Cas9 fidelity class
+            </p>
+          </div>
+
+          <div className="space-y-4 pt-1">
+            {(dashboard?.fidelityStats ?? []).map((item, idx) => {
+              const barPct = Math.min(100, (Number(item.avg_freq) / 5) * 100);
+              return (
+                <div key={item.fidelity} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-slate-900 dark:text-slate-100">
+                      {item.fidelity} Fidelity Cas9
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                      {item.mutations} events · {Number(item.avg_freq).toFixed(2)}% avg ·{' '}
+                      {Number(item.max_freq).toFixed(2)}% max
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full bg-slate-100 dark:bg-[#06080D] border border-slate-200 dark:border-slate-800 rounded-sm overflow-hidden">
+                    <motion.div
+                      initial={{ scaleX: 0 }}
+                      animate={{ scaleX: 1 }}
+                      transition={{
+                        duration: 0.65,
+                        delay: idx * 0.1,
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      className={`h-full ${
+                        item.fidelity === 'High'
+                          ? 'bg-emerald-600 dark:bg-emerald-500'
+                          : 'bg-cyan-700 dark:bg-cyan-500'
+                      }`}
+                      style={{ width: `${Math.max(4, barPct)}%`, transformOrigin: 'left' }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
+            <h3 className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
+              Mutation Type Breakdown
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {(dashboard?.mutationDistribution ?? []).map((dist) => (
+                <motion.div
+                  key={dist.mutation_type}
+                  whileHover={{ y: -2, scale: 1.03, rotateX: 3 }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                  style={{ transformPerspective: 700 }}
+                  className="p-2.5 border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#06080D] rounded-md"
+                >
+                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                    {dist.mutation_type}
+                  </div>
+                  <div className="mt-1 text-xl font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+                    {dist.cnt}
+                  </div>
+                  <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    {Number(dist.avg_freq).toFixed(2)}% avg
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        </TactileCard>
+
+        <TactileCard
+          intensity="panel"
+          className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg p-5"
+        >
+          <AnimatedMismatchChart points={dashboard?.mismatchStats ?? []} />
+        </TactileCard>
+      </div>
+
       {/* Experiments Summary Table */}
       <TactileCard
         intensity="panel"
@@ -128,13 +217,11 @@ export function ExperimentsView({ token, reference, onDataChanged }: Experiments
         className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg overflow-hidden"
       >
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
-              Experiment Summary Ledger (<code className="font-mono text-sm">v_experiment_summary</code>)
-            </h2>
-          </div>
+          <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
+            Experiment Summary Ledger
+          </h2>
           <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            {experiments.length} experiments
+            {experiments.length} protocols
           </span>
         </div>
 
@@ -144,7 +231,7 @@ export function ExperimentsView({ token, reference, onDataChanged }: Experiments
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#06080D] text-xs font-medium text-slate-500 dark:text-slate-400">
                 <th className="py-2.5 px-4">Experiment</th>
                 <th className="py-2.5 px-3">Researcher &amp; Lab</th>
-                <th className="py-2.5 px-3">Cas9 Variant</th>
+                <th className="py-2.5 px-3">Cas Variant</th>
                 <th className="py-2.5 px-3">Linked Guide RNAs</th>
                 <th className="py-2.5 px-3 text-right">Samples</th>
                 <th className="py-2.5 px-3 text-right">Mutations</th>
@@ -212,72 +299,6 @@ export function ExperimentsView({ token, reference, onDataChanged }: Experiments
                   );
                 })
               )}
-            </tbody>
-          </table>
-        </div>
-      </TactileCard>
-
-      {/* Guide RNAs Reference Table */}
-      <TactileCard
-        intensity="panel"
-        interactiveScale={false}
-        className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg overflow-hidden"
-      >
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
-              Guide RNAs Reference (<code className="font-mono text-sm">guide_rna</code>)
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              20-nucleotide spacer sequences, PAM motifs, target genes, and observed off-target counts
-            </p>
-          </div>
-          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            {guides.length} guides
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#06080D] text-xs font-medium text-slate-500 dark:text-slate-400">
-                <th className="py-2.5 px-4">Guide Name</th>
-                <th className="py-2.5 px-3">20-nt Spacer Sequence + PAM</th>
-                <th className="py-2.5 px-3">Target Gene</th>
-                <th className="py-2.5 px-3 text-right">On-Target Score</th>
-                <th className="py-2.5 px-3 text-right">Predicted Sites</th>
-                <th className="py-2.5 px-4 text-right">Mutations Found</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-              {guides.map((g) => (
-                <tr key={g.guide_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                  <td className="py-2.5 px-4 font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                    {g.guide_name}
-                  </td>
-                  <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                    <span className="text-slate-800 dark:text-slate-200">{g.spacer_seq}</span>
-                    <span className="ml-1.5 text-cyan-700 dark:text-cyan-400 font-semibold">{g.pam_seq}</span>
-                  </td>
-                  <td className="py-2.5 px-3 whitespace-nowrap">
-                    <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
-                      {g.target_gene}
-                    </span>
-                    <span className="ml-1.5 text-slate-500 dark:text-slate-400">
-                      (chr{g.target_chromosome} · {g.organism})
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
-                    {Number(g.on_target_score).toFixed(1)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                    {g.predicted_sites}
-                  </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
-                    {g.detected_mutations}
-                  </td>
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>

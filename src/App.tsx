@@ -8,37 +8,50 @@ import { OverviewView } from './components/OverviewView';
 import { LineageView } from './components/LineageView';
 import { MutationsView } from './components/MutationsView';
 import { ExperimentsView } from './components/ExperimentsView';
+import { GuidesView } from './components/GuidesView';
+import { AlertsView } from './components/AlertsView';
 import { SettingsView } from './components/SettingsView';
+import { NcbiModal } from './components/NcbiModal';
 import { LabLoader } from './components/TelemetryCharts';
 import { TactileButton } from './components/Tactile3D';
 
-type NavTab = 'overview' | 'lineage' | 'mutations' | 'experiments' | 'settings';
+type NavTab = 'overview' | 'lineage' | 'mutations' | 'experiments' | 'guides' | 'alerts' | 'settings';
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; subtitle: string }> = [
   {
     id: 'overview',
     label: 'Overview',
-    subtitle: 'Project summary, Cas9 fidelity comparison, and recent off-target mutations',
+    subtitle: 'Chromosome off-target mapping, Cas9 fidelity calibration, and cleavage telemetry',
   },
   {
     id: 'lineage',
     label: 'Lineage Tree',
-    subtitle: 'Parent-to-child cell-line family tree traced using recursive SQL queries',
+    subtitle: 'Recursive cell-line inheritance tree and clone mutation trace',
   },
   {
     id: 'mutations',
-    label: 'Mutations & Alerts',
-    subtitle: 'Off-target mutation report (SQL View) and automatic trigger alerts (≥ 5.0%)',
+    label: 'Off-Target Log',
+    subtitle: 'Detected off-target cleavage events, rankings, and unhit loci',
   },
   {
     id: 'experiments',
-    label: 'Experiments & Guides',
-    subtitle: 'Experiment summary ledger and guide RNA reference table',
+    label: 'Experiments',
+    subtitle: 'Cas9 fidelity benchmarks and mismatch decay profiling',
+  },
+  {
+    id: 'guides',
+    label: 'Guide RNAs',
+    subtitle: '20-nt spacer sequences, on-target scores, and off-target sites',
+  },
+  {
+    id: 'alerts',
+    label: 'Alerts',
+    subtitle: 'Automated high-frequency alerts and relational integrity audits',
   },
 ];
 
 const SETTINGS_META = {
-  label: 'Settings & ER Diagram',
+  label: 'Settings & Architecture Reference',
   subtitle: 'Display preferences, session details, interactive ER diagram, and 3NF schema notes',
 };
 
@@ -53,6 +66,7 @@ export default function App() {
 
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [reference, setReference] = useState<ReferenceCatalog | null>(null);
+  const [ncbiTarget, setNcbiTarget] = useState<{ symbol: string; organism?: string } | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -160,7 +174,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-slate-50 dark:bg-[#06080D] text-slate-900 dark:text-slate-100 flex flex-col">
-        {/* 3-zone Top Bar */}
+        {/* Minimalistic 3-zone Top Bar Contract */}
         <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B0F17]/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800">
           <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-8">
             <motion.button
@@ -241,7 +255,7 @@ export default function App() {
                 }`}
               >
                 <Settings className="w-3.5 h-3.5" />
-                <span>Settings &amp; ER</span>
+                <span>Settings</span>
               </TactileButton>
 
               <TactileButton
@@ -255,61 +269,90 @@ export default function App() {
           </div>
         </div>
 
-        {/* Main Content Stage */}
-        <main className="flex-1 lab-grid-surface">
-          <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              >
-                {activeTab === 'overview' && (
-                  <OverviewView
-                    token={token}
-                    dashboard={dashboard}
-                    onNavigate={(tab) => setActiveTab(tab)}
-                  />
-                )}
+      {/* Main Content Stage */}
+      <main className="flex-1 lab-grid-surface">
+        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {activeTab === 'overview' && (
+                <OverviewView
+                  token={token}
+                  dashboard={dashboard}
+                  reference={reference}
+                  onNavigate={(tab) => setActiveTab(tab)}
+                  onInspectGene={(symbol) => setNcbiTarget({ symbol })}
+                />
+              )}
 
-                {activeTab === 'lineage' && (
-                  <LineageView
-                    token={token}
-                    user={user}
-                    reference={reference}
-                    onDataChanged={() => loadWorkspaceData(token)}
-                  />
-                )}
+              {activeTab === 'lineage' && (
+                <LineageView
+                  token={token}
+                  user={user}
+                  reference={reference}
+                  dashboard={dashboard}
+                  onDataChanged={() => loadWorkspaceData(token)}
+                />
+              )}
 
-                {activeTab === 'mutations' && (
-                  <MutationsView
-                    token={token}
-                    reference={reference}
-                    onDataChanged={() => loadWorkspaceData(token)}
-                  />
-                )}
+              {activeTab === 'mutations' && (
+                <MutationsView
+                  token={token}
+                  reference={reference}
+                  onInspectGene={(symbol) => setNcbiTarget({ symbol })}
+                  onDataChanged={() => loadWorkspaceData(token)}
+                />
+              )}
 
-                {activeTab === 'experiments' && (
-                  <ExperimentsView
-                    token={token}
-                    reference={reference}
-                    onDataChanged={() => loadWorkspaceData(token)}
-                  />
-                )}
+              {activeTab === 'experiments' && (
+                <ExperimentsView
+                  token={token}
+                  reference={reference}
+                  dashboard={dashboard}
+                  onDataChanged={() => loadWorkspaceData(token)}
+                />
+              )}
 
-                {activeTab === 'settings' && (
-                  <SettingsView
-                    user={user}
-                    isDark={isDark}
-                    onToggleTheme={() => setIsDark((prev) => !prev)}
-                  />
-                )}
-              </motion.div>
-            </AnimatePresence>
-          </div>
-        </main>
+              {activeTab === 'guides' && (
+                <GuidesView
+                  token={token}
+                  reference={reference}
+                  onInspectGene={(symbol, organism) => setNcbiTarget({ symbol, organism })}
+                  onDataChanged={() => loadWorkspaceData(token)}
+                />
+              )}
+
+              {activeTab === 'alerts' && (
+                <AlertsView
+                  token={token}
+                  onInspectGene={(symbol) => setNcbiTarget({ symbol })}
+                />
+              )}
+
+              {activeTab === 'settings' && (
+                <SettingsView
+                  user={user}
+                  isDark={isDark}
+                  onToggleTheme={() => setIsDark((prev) => !prev)}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </main>
+
+        {/* Third-party NCBI Gene Annotation Modal */}
+        <NcbiModal
+          symbol={ncbiTarget?.symbol ?? null}
+          organism={ncbiTarget?.organism}
+          token={token}
+          onClose={() => setNcbiTarget(null)}
+        />
       </div>
     </MotionConfig>
   );

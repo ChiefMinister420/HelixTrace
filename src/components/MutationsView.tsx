@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { BellRing, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { apiRequest } from '../lib/api';
+import { CleavageHeatmapD3, type HeatmapCellFilter } from './CleavageHeatmapD3';
 import { TactileButton, TactileCard, TactileSegmentButton } from './Tactile3D';
 import { LabLoader } from './TelemetryCharts';
-import type { AlertLogRecord, AlertsResponse, OffTargetEvent, ReferenceCatalog, SampleNode } from '../types';
+import type { OffTargetEvent, RankedMutation, ReferenceCatalog, SampleNode, UnhitSite } from '../types';
 
 interface MutationsViewProps {
   token: string;
   reference: ReferenceCatalog | null;
+  onInspectGene: (symbol: string) => void;
   onDataChanged: () => void;
 }
 
@@ -23,10 +25,10 @@ function riskDisplay(risk: 'HIGH' | 'MEDIUM' | 'LOW') {
   return { text: '● LOW', cls: 'text-emerald-600 dark:text-emerald-400 font-medium' };
 }
 
-export function MutationsView({ token, reference, onDataChanged }: MutationsViewProps) {
+export function MutationsView({ token, reference, onInspectGene, onDataChanged }: MutationsViewProps) {
   const [events, setEvents] = useState<OffTargetEvent[]>([]);
-  const [alertLogs, setAlertLogs] = useState<AlertLogRecord[]>([]);
-  const [orphanCount, setOrphanCount] = useState<number>(0);
+  const [unhitSites, setUnhitSites] = useState<UnhitSite[]>([]);
+  const [rankedInGuide, setRankedInGuide] = useState<RankedMutation[]>([]);
   const [samples, setSamples] = useState<SampleNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +36,7 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
   const [riskFilter, setRiskFilter] = useState<'ALL' | 'HIGH' | 'MEDIUM' | 'LOW'>('ALL');
   const [experimentFilter, setExperimentFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [selectedHeatmapCell, setSelectedHeatmapCell] = useState<HeatmapCellFilter | null>(null);
 
   const [showLogModal, setShowLogModal] = useState(false);
   const [sampleId, setSampleId] = useState('');
@@ -46,7 +49,7 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
   const [submitting, setSubmitting] = useState(false);
   const [triggerBanner, setTriggerBanner] = useState<string | null>(null);
 
-  const loadMutationsAndAlerts = useCallback(async () => {
+  const loadMutations = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -55,16 +58,19 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
       if (experimentFilter !== 'all') params.set('experimentId', experimentFilter);
       if (search.trim()) params.set('search', search.trim());
 
-      const [mutRes, sampRes, alertRes] = await Promise.all([
-        apiRequest<{ events: OffTargetEvent[] }>(`/api/mutations?${params.toString()}`, { token }),
+      const [mutRes, sampRes] = await Promise.all([
+        apiRequest<{
+          events: OffTargetEvent[];
+          unhitSites: UnhitSite[];
+          rankedInGuide: RankedMutation[];
+        }>(`/api/mutations?${params.toString()}`, { token }),
         apiRequest<{ samples: SampleNode[] }>('/api/samples', { token }),
-        apiRequest<AlertsResponse>('/api/alerts', { token }),
       ]);
 
       setEvents(mutRes.events);
+      setUnhitSites(mutRes.unhitSites);
+      setRankedInGuide(mutRes.rankedInGuide);
       setSamples(sampRes.samples);
-      setAlertLogs(alertRes.alertLogs);
-      setOrphanCount(alertRes.integrityOrphanEvents);
 
       if (!sampleId && sampRes.samples.length > 0) {
         setSampleId(String(sampRes.samples[0].sample_id));
@@ -77,8 +83,8 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
   }, [token, riskFilter, experimentFilter, search, sampleId]);
 
   useEffect(() => {
-    loadMutationsAndAlerts();
-  }, [loadMutationsAndAlerts]);
+    loadMutations();
+  }, [loadMutations]);
 
   const compatibleSites = useMemo(() => {
     if (!reference) return [];
@@ -97,6 +103,15 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
       setSiteId(String(compatibleSites[0].site_id));
     }
   }, [compatibleSites, siteId]);
+
+  const displayedEvents = useMemo(() => {
+    if (!selectedHeatmapCell) return events;
+    return events.filter(
+      (ev) =>
+        ev.chromosome === selectedHeatmapCell.chromosome &&
+        ev.region_type === selectedHeatmapCell.region,
+    );
+  }, [events, selectedHeatmapCell]);
 
   const handleLogMutation = async (e: FormEvent) => {
     e.preventDefault();
@@ -120,11 +135,11 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
       });
       setShowLogModal(false);
       if (res.alertTriggered && res.alert) {
-        setTriggerBanner(`Trigger Fired (alert_log): ${res.alert.message}`);
+        setTriggerBanner(`Alert Triggered: ${res.alert.message}`);
       } else {
         setTriggerBanner(null);
       }
-      await loadMutationsAndAlerts();
+      await loadMutations();
       onDataChanged();
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Failed to record mutation event.');
@@ -211,23 +226,37 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
         </div>
       )}
 
+      {/* D3.js Chromosomal Cleavage Density Heatmap */}
+      <CleavageHeatmapD3
+        sites={reference?.offTargetSites ?? []}
+        events={events}
+        selectedCell={selectedHeatmapCell}
+        onSelectCell={setSelectedHeatmapCell}
+      />
+
       {/* Primary Off-Target Report Table */}
       <TactileCard
         intensity="panel"
         interactiveScale={false}
         className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg overflow-hidden"
       >
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
-          <div>
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
             <h2 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
-              Off-Target Mutation Report (<code className="font-mono text-sm">v_offtarget_report</code>)
+              Off-Target Mutation Report
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Joins sample, guide RNA, genomic site, gene, and detection method with risk scoring via <code className="font-mono">fn_risk_level</code>
-            </p>
+            {selectedHeatmapCell && (
+              <button
+                type="button"
+                onClick={() => setSelectedHeatmapCell(null)}
+                className="text-xs font-mono text-cyan-700 dark:text-cyan-400 hover:underline"
+              >
+                chr{selectedHeatmapCell.chromosome} · {selectedHeatmapCell.region} ×
+              </button>
+            )}
           </div>
           <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-            {events.length} events
+            {displayedEvents.length} events
           </span>
         </div>
 
@@ -253,14 +282,14 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
                     <LabLoader label="Querying v_offtarget_report..." />
                   </td>
                 </tr>
-              ) : events.length === 0 ? (
+              ) : displayedEvents.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-8 px-4 text-center text-slate-500">
                     No off-target mutations match your current filters.
                   </td>
                 </tr>
               ) : (
-                events.map((ev) => {
+                displayedEvents.map((ev) => {
                   const risk = riskDisplay(ev.risk_level);
                   const freqPct = Math.min(100, (Number(ev.allele_freq) / 10) * 100);
                   return (
@@ -280,9 +309,13 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
                       </td>
                       <td className="py-2.5 px-3 text-xs whitespace-nowrap">
                         {ev.hit_gene ? (
-                          <span className="font-mono font-medium text-cyan-700 dark:text-cyan-400">
+                          <button
+                            type="button"
+                            onClick={() => onInspectGene(ev.hit_gene!)}
+                            className="font-mono font-medium text-cyan-700 dark:text-cyan-400 hover:underline"
+                          >
                             {ev.hit_gene}
-                          </span>
+                          </button>
                         ) : (
                           <span className="text-slate-400">Intergenic</span>
                         )}
@@ -307,7 +340,7 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
                             <motion.div
                               initial={{ scaleX: 0 }}
                               animate={{ scaleX: 1 }}
-                              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+                              transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
                               style={{ width: `${Math.max(8, freqPct)}%`, transformOrigin: 'left' }}
                               className={`h-full ${
                                 ev.risk_level === 'HIGH'
@@ -335,82 +368,110 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
         </div>
       </TactileCard>
 
-      {/* Automated Trigger Alert Log */}
-      <TactileCard
-        intensity="panel"
-        interactiveScale={false}
-        className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg overflow-hidden"
-      >
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <BellRing className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-            <div>
-              <h3 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
-                High-Frequency Trigger Alerts (<code className="font-mono text-sm">alert_log</code>)
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Rows inserted automatically by <code className="font-mono">trg_high_freq_alert</code> whenever allele frequency is ≥ 5.0%
-              </p>
-            </div>
+      {/* Secondary Analytics Grid: Window Rank + Unhit Predicted Sites */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <TactileCard
+          intensity="panel"
+          className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg overflow-hidden"
+        >
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+            <h3 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
+              Severity Rank Within Each Guide RNA
+            </h3>
+            <p className="text-[13px] text-slate-500 dark:text-slate-400">
+              Ranked by allele frequency using SQL window partitioning
+            </p>
           </div>
-
-          <div className="inline-flex items-center gap-1.5 text-xs font-mono text-emerald-700 dark:text-emerald-400">
-            <ShieldCheck className="w-4 h-4" />
-            <span>
-              {orphanCount === 0
-                ? 'Integrity Check Passed · 0 orphan events'
-                : `Warning · ${orphanCount} orphan events`}
-            </span>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#06080D] text-xs font-medium text-slate-500 dark:text-slate-400">
-                <th className="py-2.5 px-4">Alert</th>
-                <th className="py-2.5 px-3">Sample</th>
-                <th className="py-2.5 px-3">Guide RNA</th>
-                <th className="py-2.5 px-3">Hit Gene</th>
-                <th className="py-2.5 px-3 text-right">Allele Freq</th>
-                <th className="py-2.5 px-4">Trigger Message</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-              {alertLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-6 px-4 text-center text-slate-500">
-                    No high-frequency alerts recorded yet. Log a mutation ≥ 5.0% to fire the trigger.
-                  </td>
+          <div className="overflow-x-auto max-h-72">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#06080D] text-slate-500 dark:text-slate-400">
+                  <th className="py-2 px-4">Guide</th>
+                  <th className="py-2 px-3">Rank</th>
+                  <th className="py-2 px-3">Sample</th>
+                  <th className="py-2 px-3">Target</th>
+                  <th className="py-2 px-4 text-right">Freq</th>
                 </tr>
-              ) : (
-                alertLogs.map((al) => (
-                  <tr key={al.alert_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      #{al.alert_id}
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {rankedInGuide.slice(0, 12).map((row) => (
+                  <tr key={row.event_id}>
+                    <td className="py-2 px-4 font-mono text-slate-700 dark:text-slate-300">
+                      {row.guide_name}
                     </td>
-                    <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                      {al.sample_code}
+                    <td className="py-2 px-3 font-mono tabular-nums font-semibold text-cyan-700 dark:text-cyan-400">
+                      #{row.rank_in_guide}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                      {al.guide_name}
+                    <td className="py-2 px-3 font-mono text-slate-900 dark:text-slate-100">
+                      {row.sample_code}
                     </td>
-                    <td className="py-2.5 px-3 font-mono text-cyan-700 dark:text-cyan-400 whitespace-nowrap">
-                      {al.hit_gene ?? 'Intergenic'}
+                    <td className="py-2 px-3 font-mono text-slate-500 dark:text-slate-400">
+                      {row.hit_gene ?? 'Intergenic'}
                     </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-right font-semibold text-rose-600 dark:text-rose-400">
-                      {Number(al.allele_freq).toFixed(2)}%
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300">
-                      {al.message}
+                    <td className="py-2 px-4 font-mono tabular-nums text-right font-medium text-slate-900 dark:text-slate-100">
+                      {Number(row.allele_freq).toFixed(2)}%
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </TactileCard>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </TactileCard>
+
+        <TactileCard
+          intensity="panel"
+          className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] rounded-lg overflow-hidden"
+        >
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+            <h3 className="text-base font-display font-semibold text-slate-900 dark:text-slate-100">
+              Predicted Sites With Zero Detected Cleavage
+            </h3>
+            <p className="text-[13px] text-slate-500 dark:text-slate-400">
+              In-silico nominated sites showing no observed mutation events
+            </p>
+          </div>
+          {unhitSites.length === 0 ? (
+            <div className="p-6 text-xs text-slate-500 dark:text-slate-400">
+              All predicted off-target sites currently have recorded mutation events.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#06080D] text-slate-500 dark:text-slate-400">
+                    <th className="py-2 px-4">Site ID</th>
+                    <th className="py-2 px-3">Guide</th>
+                    <th className="py-2 px-3">Locus</th>
+                    <th className="py-2 px-3">Region</th>
+                    <th className="py-2 px-4 text-right">Mismatches</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {unhitSites.map((site) => (
+                    <tr key={site.site_id}>
+                      <td className="py-2 px-4 font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                        OT-{site.site_id}
+                      </td>
+                      <td className="py-2 px-3 font-mono font-medium text-slate-900 dark:text-slate-100">
+                        {site.guide_name}
+                      </td>
+                      <td className="py-2 px-3 font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                        chr{site.chromosome}:{Number(site.position).toLocaleString()}
+                      </td>
+                      <td className="py-2 px-3 text-slate-600 dark:text-slate-300">
+                        {site.region_type}
+                      </td>
+                      <td className="py-2 px-4 font-mono tabular-nums text-right text-slate-700 dark:text-slate-300">
+                        {site.mismatch_count}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </TactileCard>
+      </div>
 
       {/* Log Mutation Modal */}
       {showLogModal && (
@@ -473,7 +534,7 @@ export function MutationsView({ token, reference, onDataChanged }: MutationsView
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Off-Target Site (from sample’s experiment guides)
+                  Compatible Off-Target Site (from sample’s experiment guides)
                 </label>
                 <select
                   value={siteId}
